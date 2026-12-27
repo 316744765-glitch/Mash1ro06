@@ -1,0 +1,4 @@
+﻿exchange/preprocess.json 是 mini 样例统计量，仅供 check.py A。正式预处理仍使用 artifacts/preprocess.json。data/bloodmnist_64.npz 是未修改的 BloodMNIST 官方数据，不能用联调参数训练。
+MedMNIST v2，Yang 等，https://zenodo.org/records/10519652
+原始图像 Acevedo 等（2020），https://doi.org/10.17632/snkd93bnjr.1
+许可 CC BY 4.0 https://creativecommons.org/licenses/by/4.0/

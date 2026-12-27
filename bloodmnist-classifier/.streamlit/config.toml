@@ -1,0 +1,10 @@
+# Project-level Streamlit settings for the course demo.
+# - Do not ask for an email on first run or write to ~/.streamlit.
+# - Do not send usage analytics.
+
+[server]
+showEmailPrompt = false
+headless = false
+
+[browser]
+gatherUsageStats = false

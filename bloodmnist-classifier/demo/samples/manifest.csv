@@ -1,0 +1,11 @@
+﻿file,mock_test_index,true_class,predicted_class,confidence,note,source
+01_class0_basophil_confident.png,1556,嗜碱性粒细胞,嗜碱性粒细胞,0.98338,correct_high_conf,synthetic_mock_not_bloodmnist
+02_class1_eosinophil_confident.png,1008,嗜酸性粒细胞,嗜酸性粒细胞,0.981564,correct_high_conf,synthetic_mock_not_bloodmnist
+03_class2_erythroblast_confident.png,590,幼红细胞,幼红细胞,0.984757,correct_high_conf,synthetic_mock_not_bloodmnist
+04_class3_immature_granulocyte_confident.png,2747,未成熟粒细胞,未成熟粒细胞,0.982294,correct_high_conf,synthetic_mock_not_bloodmnist
+05_class4_lymphocyte_confident.png,491,淋巴细胞,淋巴细胞,0.984632,correct_high_conf,synthetic_mock_not_bloodmnist
+06_class5_monocyte_confident.png,2510,单核细胞,单核细胞,0.983016,correct_high_conf,synthetic_mock_not_bloodmnist
+07_class6_neutrophil_confident.png,2325,中性粒细胞,中性粒细胞,0.984778,correct_high_conf,synthetic_mock_not_bloodmnist
+08_class7_platelet_confident.png,2399,血小板,血小板,0.984767,correct_high_conf,synthetic_mock_not_bloodmnist
+09_near_threshold_eosinophil.png,2179,嗜酸性粒细胞,嗜酸性粒细胞,0.699966,correct_near_threshold,synthetic_mock_not_bloodmnist
+10_mock_misclassified.png,1225,嗜碱性粒细胞,中性粒细胞,0.939639,wrong_high_conf,synthetic_mock_not_bloodmnist

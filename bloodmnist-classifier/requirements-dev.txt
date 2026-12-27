@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+# Optional for the Edge acceptance script
+playwright>=1.50,<2

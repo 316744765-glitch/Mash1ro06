@@ -1,0 +1,12 @@
+# Windows CPU, Python 3.11.18. Same runtime pins as B and C v0.4.3-fixed.
+# Streamlit installs Altair. See requirements-dev.txt for optional test tools.
+--extra-index-url https://download.pytorch.org/whl/cpu
+numpy==2.4.6
+Pillow==13.0.0
+psutil==7.2.2
+torch==2.16.0+cpu
+torchvision==0.29.2+cpu
+scikit-learn==1.9.1
+matplotlib==3.11.2
+pandas==3.1.2
+streamlit==1.69.0
