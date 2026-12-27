@@ -30,6 +30,8 @@ from ui.contract import (
     HISTORY_COLUMNS,
     MODEL_CHOICES,
     MODEL_INFO,
+    SPLIT_SIZES,
+    steps_per_epoch,
     OPTIMIZER_CHOICES,
     STATE_LABELS,
     STATE_TONES,
@@ -461,6 +463,64 @@ def _config_one_line(config: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 # 01 训练控制
 # ---------------------------------------------------------------------------
+# Keep the short explanation by each control. The question mark gives an example.
+_MODEL_TIPS = {
+    "M1": "两层卷积，结构最简单。第一次可以先用它，但长得很像的细胞可能分不清。",
+    "M2": "三层卷积，训练时会随机关掉一部分神经元，减少死记硬背。比 M1 多算一层，训练可能更慢。",
+    "M3": "五层卷积，把前面学到的细节传给后面一起用。能学更复杂的特征，但计算步骤多，未必更快。",
+}
+_OPTIMIZER_TIPS = {
+    "Adam": "自动调整每个参数的步子，上手简单。比 AdamW 少了一道限制，可能更容易死记训练图。",
+    "AdamW": "更新时还会把模型的权重往小调，减少死记硬背。但限制太强，模型也可能学不够。",
+}
+_ACTIVATION_TIPS = {
+    "ReLU": "把负数变成 0，正数原样保留。算得快，但会丢掉负值里的信息。",
+    "GELU": "让一部分负值也能通过，变化更平滑。计算稍复杂，不一定认得更准。",
+}
+
+
+def _parameter_tip(text: str) -> None:
+    st.html(f'<div class="parameter-tip">{_esc(text)}</div>')
+
+
+def _training_preview(config: dict[str, Any]) -> None:
+    """Explain the pending form only. Never read or start a training task here."""
+    defaults = default_config(config["model_id"])
+    batches = steps_per_epoch(config)
+    epochs = config["epochs"]
+    batch = config["batch_size"]
+    model = config["model_id"]
+    with st.container(border=True):
+        _section_heading("PREVIEW", "按这组设置，会怎么训练？", "新实验预览")
+        st.markdown(
+            f"训练集有 **{SPLIT_SIZES['train']:,} 张**图。{model} 每次最多看 **{batch:,} 张**，"
+            "看完一批就调整一次参数。最后一批不够也算一次。"
+        )
+        st.html(
+            '<div class="mini-stats">'
+            f'<div class="mini-stat"><div class="label">每轮更新</div><div class="value">{batches:,} 次</div></div>'
+            f'<div class="mini-stat"><div class="label">训练轮数</div><div class="value">{epochs} 轮</div></div>'
+            f'<div class="mini-stat"><div class="label">总共更新</div><div class="value">{batches * epochs:,} 次</div></div>'
+            '</div>'
+        )
+        ratio = config["lr"] / defaults["lr"]
+        if math.isclose(ratio, 1):
+            lr_note = f'这是 {model} 的默认值。如果训练时损失忽高忽低，可以试试 {defaults["lr"] / 2:g}。'
+        elif ratio > 1:
+            lr_note = "比默认值大。开始时可能进步更快，但如果损失忽高忽低，可以调小一点。"
+        else:
+            lr_note = "比默认值小。每次调整更谨慎，如果很多轮都没进步，可以调回默认值试试。"
+        if not math.isclose(ratio, 1):
+            lr_note += f"（默认 {defaults['lr']:g}）"
+        st.markdown(f"**学习率 {config['lr']:g}**　{lr_note}")
+        st.markdown(
+            f"**随机种子 {config['seed']}**　"
+            + ("固定这个数，方便比较两次实验的结果。" if config["seed"] == defaults["seed"]
+               else "换了随机起点。想比较两组设置，请让两次用同一个种子。")
+        )
+        _parameter_tip("这里只预览新实验。点击“开始新训练”后，才会创建任务并显示进度。")
+
+
 def _init_new_experiment_state() -> None:
     if st.session_state.get("new_model_id") not in MODEL_CHOICES:
         st.session_state["new_model_id"] = MODEL_CHOICES[0]
@@ -718,10 +778,14 @@ def _training_live_panel(backend: Any, run_id: str | None) -> None:
 def _render_training(backend: Any, current_run: str | None, runs: list[str]) -> None:
     _page_header(
         "01 / TRAIN　·　训练控制",
-        "把每一次训练，变成可复现的实验",
-        "在左栏设置模型与超参数；开始、暂停、继续、停止都只调用 B 的 control 接口。"
-        "<b>网页线程不训练模型、不直接改数据库。</b>状态每秒从后端查询一次。",
+        "设置训练参数",
+        "第一次可以用默认设置。想看某一项有没有用，每次只改一项。"
+        "<b>切换模型会重置其余六项。</b>如果只想认图，直接去“单图识别”即可。",
     )
+    st.html("""<style>
+        .parameter-tip {color:var(--ink-soft); font-size:.89rem; line-height:1.6;
+                        margin:-.4rem 0 .1rem; overflow-wrap:anywhere}
+    </style>""")
     missing_control = _unregistered_checkpoint_runs(backend, runs)
     if missing_control:
         st.warning(
@@ -732,56 +796,61 @@ def _render_training(backend: Any, current_run: str | None, runs: list[str]) -> 
             "训练控制、暂停/继续/停止仍须等 control.db 补齐后才能联调，页面不会伪造状态。"
             "补齐前已锁定“开始新训练”：空控制库可能再次分配 run_001 并覆盖现有正式文件。"
         )
-    left, right = st.columns([0.84, 1.16], gap="large")
+    left, right = st.columns([1.08, 1], gap="medium")
     _init_new_experiment_state()
     active = _active_runs(backend, runs)
 
     with left:
         with st.container(border=True):
-            _section_heading("NEW EXPERIMENT", "新建实验", "config.json → start(config)")
+            _section_heading("NEW EXPERIMENT", "新建实验", "问号里有例子")
             model_id = st.selectbox(
-                "模型结构",
-                MODEL_CHOICES,
+                "模型结构", MODEL_CHOICES,
                 format_func=lambda m: f"{m} · {MODEL_INFO[m]['name']}",
-                key="new_model_id",
-                on_change=_reset_defaults_for_model,
-                help="M1 / M2 / M3 为任务书的三组必做 CNN。",
+                key="new_model_id", on_change=_reset_defaults_for_model,
+                help="三种模型都认同样的八类细胞。M1 适合做起点，M2 尝试减少死记硬背，M3 能把前面几层学到的细节用到后面。切换模型会重设下面六项。",
             )
-            st.caption(MODEL_INFO.get(model_id, {}).get("summary", ""))
+            _parameter_tip(_MODEL_TIPS[model_id])
 
             c1, c2 = st.columns(2)
             with c1:
                 lr = st.number_input(
                     "学习率 lr", min_value=1e-6, max_value=1.0, step=0.0001,
-                    format="%.6f", key="new_lr", help="必须大于 0。",
+                    format="%.6f", key="new_lr",
+                    help="控制每次调整的幅度。比如从 0.001 调到 0.0005，基础步幅就减半了。其他设置先不动，看看模型识别验证集图片时，出错的情况有没有减少。",
                 )
+                _parameter_tip("每次改多少。调大可能学得快，也容易调过头。调小通常更稳，但可能学得慢。")
             with c2:
                 optimizer = st.selectbox(
                     "优化器", OPTIMIZER_CHOICES, key="new_optimizer",
-                    help="任务书允许 Adam / AdamW。",
+                    help="决定怎么改参数。Adam 会根据之前的调整决定下一步怎么走。AdamW 还会让权重逐渐变小。训练图认得准、新图却总认错时，可以对比两者。",
                 )
+                _parameter_tip(_OPTIMIZER_TIPS[optimizer])
             c3, c4 = st.columns(2)
             with c3:
                 activation = st.selectbox(
                     "激活函数", ACTIVATION_CHOICES, key="new_activation",
-                    help="任务书允许 ReLU / GELU。",
+                    help="决定一层算出的信号怎样传给下一层，让模型能学习复杂的图像特征。比如某个信号是 −1，ReLU 会把它清零，GELU 会保留一小部分，约为 −0.16。",
                 )
+                _parameter_tip(_ACTIVATION_TIPS[activation])
             with c4:
                 batch_size = st.number_input(
                     "批大小 batch_size", min_value=1, max_value=4096, step=1, key="new_batch_size",
-                    help="必须是正整数。",
+                    help="每次一起看几张图。比如从 64 改成 32，单次占用的内存更少，但看完同样多的图片需要更新更多次。",
                 )
+                _parameter_tip("每批看几张图。调大后每次更新通常更稳，但更占内存。调小省内存，波动可能更大。")
             c5, c6 = st.columns(2)
             with c5:
                 epochs = st.number_input(
                     "训练轮数 epochs", min_value=1, max_value=200, step=1, key="new_epochs",
-                    help="正整数。默认 30 轮。",
+                    help="看完全部训练图算一轮。只想体验可以先跑 2 轮。如果训练图认得越来越准，验证图反而越认越差，就不必再加轮数。",
                 )
+                _parameter_tip("整套图学几遍。少跑几轮省时间，但可能没学够。多跑能多练习，也可能只记住训练图。")
             with c6:
                 seed = st.number_input(
                     "随机种子 seed", min_value=0, max_value=100000, step=1, key="new_seed",
-                    help="默认 42。",
+                    help="它影响模型的起点、图片顺序和随机翻转等。比较两种学习率时都用 42。想看结果稳不稳，再换成 43 重新跑一次。",
                 )
+                _parameter_tip("固定它方便公平比较。换一个能看结果稳不稳，但多次试跑更费时。数字越大并不会越准。")
 
             config = {
                 "model_id": model_id,
@@ -798,9 +867,9 @@ def _render_training(backend: Any, current_run: str | None, runs: list[str]) -> 
             except Exception as exc:
                 config_error = str(exc)
 
-            with st.expander("查看将要发送的配置字典", expanded=False):
+            with st.expander("查看本次训练设置（JSON）", expanded=False):
                 st.code(json.dumps(config, ensure_ascii=False, indent=2), language="json")
-                st.caption("只发送任务书规定的七个字段，不夹带页面状态。")
+                st.caption("可以用这七项设置核对两次实验改了什么。")
 
             if active:
                 active_id = active[0][0]
@@ -808,7 +877,7 @@ def _render_training(backend: Any, current_run: str | None, runs: list[str]) -> 
                 # full-page notice deliberately avoids a stale state label.
                 st.warning(
                     f"已有活动任务 {active_id}，当前占用后端。"
-                    "请先等待、暂停或停止它，再新建训练；后端也会拒绝并发启动。"
+                    "请等它完成或停止后再新建训练。暂停的任务仍会占用训练位置。"
                 )
             if config_error:
                 st.error(f"配置校验失败：{config_error}")
@@ -823,7 +892,7 @@ def _render_training(backend: Any, current_run: str | None, runs: list[str]) -> 
                     "control.db 未登记已有 checkpoint，启动可能覆盖 run_001；"
                     "补齐原始控制库前按钮保持锁定。"
                     if missing_control
-                    else "调用 control.start(config)，保存返回的 run_id，然后每秒查询状态。"
+                    else "用当前设置从头训练，新任务会单独保存，不会覆盖之前的模型。"
                 ),
             )
             if start_clicked:
@@ -848,23 +917,16 @@ def _render_training(backend: Any, current_run: str | None, runs: list[str]) -> 
                 key="export_config",
                 width="stretch",
                 disabled=config_error is not None,
-                help="下载当前控件生成的七字段配置；第一轮互测请把 epochs 调成 2、batch_size 调成 4。",
-            )
-            st.caption(
-                "交给 B 的第一轮互测文件是 `exchange/config.json`。"
-                "按任务书样例互测时把轮数改为 2、批大小改为 4 后再导出；"
-                "正常训练仍用各模型默认参数，点击开始前也可独立修改。"
-            )
-
-            st.caption(
-                "M1 / M2 / M3 的默认值来自任务书。更改配置后如需回到该模型默认值，"
-                "重新选择一次模型即可。"
+                help="下载这七项设置，方便下次对照。导出设置不会启动训练，也不包含训练好的模型。",
             )
             if backend.is_mock:
-                st.caption("模拟模式下，一次 30 轮的完整训练约需十几到二十几秒；真实用时以 B 的 history.csv 为准。")
+                st.caption("当前为模拟模式，进度和成绩只用于体验操作。")
 
     with right:
-        _training_live_panel(backend, current_run)
+        if current_run or config_error:
+            _training_live_panel(backend, current_run)
+        if not config_error:
+            _training_preview(config)
 
 
 # ---------------------------------------------------------------------------
